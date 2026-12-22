@@ -6,7 +6,7 @@ const Transaction = require('../models/Transaction');
 router.get('/', async (req, res) => {
   try {
     const transactions = await Transaction.find({ user: req.user.id }).sort({ createdAt: -1 });
-    
+
     res.status(200).json({
       success: true,
       data: transactions
@@ -20,13 +20,19 @@ router.get('/', async (req, res) => {
 // POST a new transaction
 router.post('/', async (req, res) => {
   try {
-    const { text, amount } = req.body;
+    const { text, amount, createdAt } = req.body;
 
-    const transaction = await Transaction.create({
+    const transactionData = {
       text,
       amount,
-      user: req.user.id 
-    });
+      user: req.user.id
+    };
+
+    if (createdAt) {
+      transactionData.createdAt = new Date(createdAt);
+    }
+
+    const transaction = await Transaction.create(transactionData);
 
     res.status(201).json({
       success: true,
@@ -37,6 +43,7 @@ router.post('/', async (req, res) => {
     res.status(500).json({ success: false, error: 'Server Error' });
   }
 });
+
 // @route   PUT /api/transactions/:id
 // @desc    Update a transaction
 router.put('/:id', async (req, res) => {
@@ -52,10 +59,15 @@ router.put('/:id', async (req, res) => {
       return res.status(401).json({ success: false, error: 'Not authorized' });
     }
 
-    // Update the transaction with the new text and amount
+    const { text, amount, createdAt } = req.body;
+    const updateData = { text, amount };
+    if (createdAt) {
+      updateData.createdAt = new Date(createdAt);
+    }
+
     transaction = await Transaction.findByIdAndUpdate(
       req.params.id,
-      req.body,
+      updateData,
       { new: true, runValidators: true }
     );
 

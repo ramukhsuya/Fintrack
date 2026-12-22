@@ -6,30 +6,40 @@ import { Doughnut, Bar, Line } from 'react-chartjs-2';
 
 ChartJS.register(ArcElement, Tooltip, Legend, CategoryScale, LinearScale, BarElement, LineElement, PointElement, Title);
 
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+
 export default function Dashboard({ page }) {
   const navigate = useNavigate();
   const pageFromHash = { '#reports': 'reports', '#itr': 'calculators', '#mutual-funds': 'calculators', '#portfolio': 'portfolio' }[window.location.hash];
   const activePage = page || pageFromHash || 'transactions';
+
+  const today = new Date();
+  const todayFormatted = today.toISOString().split('T')[0];
+
   // --- TRANSACTION STATE ---
   const [transactions, setTransactions] = useState([]);
   const [error, setError] = useState('');
   const [text, setText] = useState('');
   const [amount, setAmount] = useState('');
+  const [transactionDate, setTransactionDate] = useState(todayFormatted);
   const [editingId, setEditingId] = useState(null);
-  
+
+  // --- REPORT MONTH FILTER STATE ---
+  const [selectedMonth, setSelectedMonth] = useState(new Date().toISOString().slice(0, 7));
+
   // --- GOAL STATE ---
   const [goals, setGoals] = useState([]);
   const [showGoalForm, setShowGoalForm] = useState(false);
   const [selectedGoal, setSelectedGoal] = useState(null);
-  const [isEditingGoal, setIsEditingGoal] = useState(false); // NEW: Tracks if we are editing the selected goal
-  
+  const [isEditingGoal, setIsEditingGoal] = useState(false);
+
   // Goal Form Fields (Used for both Create and Edit)
   const [goalName, setGoalName] = useState('');
   const [goalDescription, setGoalDescription] = useState('');
   const [goalCategory, setGoalCategory] = useState('');
   const [goalPriority, setGoalPriority] = useState('Medium');
   const [goalTarget, setGoalTarget] = useState('');
-  const [goalInitial, setGoalInitial] = useState(0); // Also used as currentAmount when editing
+  const [goalInitial, setGoalInitial] = useState(0);
   const [goalDeadline, setGoalDeadline] = useState('');
 
   // Contribution Modal State
@@ -49,7 +59,7 @@ export default function Dashboard({ page }) {
   const [reminderDays, setReminderDays] = useState('3');
   const [reminderNotes, setReminderNotes] = useState('');
 
-  // --- ITR TAX CALCULATOR STATE (FY 2024-25) ---
+  // --- ITR TAX CALCULATOR STATE (FY 2025-26) ---
   const [showTaxCalculator, setShowTaxCalculator] = useState(activePage === 'calculators');
   const [taxRegime, setTaxRegime] = useState('new');
   const [ageGroup, setAgeGroup] = useState('general');
@@ -88,15 +98,14 @@ export default function Dashboard({ page }) {
   const [showReport, setShowReport] = useState(activePage === 'reports');
   const fileInputRef = useRef(null);
 
-  const today = new Date();
-  const todayFormatted = today.toISOString().split('T')[0];
+  const formatINR = (value) => `₹${Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
   // --- DATA FETCHING ---
   const fetchData = async () => {
     try {
       const transRes = await axios.get('/api/transactions');
       setTransactions(transRes.data.data);
-      
+
       const goalRes = await axios.get('/api/goals');
       setGoals(goalRes.data.data);
 
@@ -116,19 +125,23 @@ export default function Dashboard({ page }) {
   }, []);
 
   // --- TRANSACTION LOGIC ---
+  const sortByDateDesc = (list) => [...list].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
   const onTransactionSubmit = async (e) => {
     e.preventDefault();
     try {
+      const payload = { text, amount: Number(amount), createdAt: transactionDate };
       if (editingId) {
-        const res = await axios.put(`/api/transactions/${editingId}`, { text, amount: Number(amount) });
-        setTransactions(transactions.map(t => t._id === editingId ? res.data.data : t));
+        const res = await axios.put(`/api/transactions/${editingId}`, payload);
+        setTransactions(sortByDateDesc(transactions.map(t => t._id === editingId ? res.data.data : t)));
         setEditingId(null);
       } else {
-        const res = await axios.post('/api/transactions', { text, amount: Number(amount) });
-        setTransactions([res.data.data, ...transactions]);
+        const res = await axios.post('/api/transactions', payload);
+        setTransactions(sortByDateDesc([res.data.data, ...transactions]));
       }
       setText('');
       setAmount('');
+      setTransactionDate(todayFormatted);
     } catch (err) {
       setError(editingId ? 'Failed to update transaction.' : 'Failed to add transaction.');
     }
@@ -146,6 +159,7 @@ export default function Dashboard({ page }) {
   const initiateEdit = (transaction) => {
     setText(transaction.text);
     setAmount(transaction.amount);
+    setTransactionDate(transaction.createdAt ? new Date(transaction.createdAt).toISOString().split('T')[0] : todayFormatted);
     setEditingId(transaction._id);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -153,6 +167,7 @@ export default function Dashboard({ page }) {
   const cancelEdit = () => {
     setText('');
     setAmount('');
+    setTransactionDate(todayFormatted);
     setEditingId(null);
   };
 
@@ -170,7 +185,7 @@ export default function Dashboard({ page }) {
         targetDate: goalDeadline
       });
       setGoals([...goals, res.data.data]);
-      
+
       resetGoalForm();
       setShowGoalForm(false);
     } catch (err) {
@@ -183,19 +198,17 @@ export default function Dashboard({ page }) {
     setGoalTarget(''); setGoalInitial(0); setGoalDeadline('');
   };
 
-  // NEW: Pre-fill form and enter edit mode
   const handleEditGoalClick = () => {
     setGoalName(selectedGoal.name);
     setGoalDescription(selectedGoal.description || '');
     setGoalCategory(selectedGoal.category);
     setGoalPriority(selectedGoal.priority);
     setGoalTarget(selectedGoal.targetAmount);
-    setGoalInitial(selectedGoal.currentAmount); // Load current progress
+    setGoalInitial(selectedGoal.currentAmount);
     setGoalDeadline(selectedGoal.targetDate ? new Date(selectedGoal.targetDate).toISOString().split('T')[0] : '');
     setIsEditingGoal(true);
   };
 
-  // NEW: Submit the edited goal
   const handleUpdateGoal = async (e) => {
     e.preventDefault();
     try {
@@ -208,9 +221,9 @@ export default function Dashboard({ page }) {
         currentAmount: Number(goalInitial),
         targetDate: goalDeadline
       });
-      
+
       setGoals(goals.map(g => g._id === selectedGoal._id ? res.data.data : g));
-      setSelectedGoal(res.data.data); // Update the detailed view with fresh data
+      setSelectedGoal(res.data.data);
       setIsEditingGoal(false);
     } catch (err) {
       setError('Failed to update goal.');
@@ -222,10 +235,10 @@ export default function Dashboard({ page }) {
     try {
       const newAmount = selectedGoal.currentAmount + Number(contributeAmount);
       const res = await axios.put(`/api/goals/${selectedGoal._id}`, { currentAmount: newAmount });
-      
+
       setGoals(goals.map(g => g._id === selectedGoal._id ? res.data.data : g));
       setSelectedGoal(res.data.data);
-      
+
       setContributeAmount('');
       setShowContributeModal(false);
     } catch (err) {
@@ -235,9 +248,9 @@ export default function Dashboard({ page }) {
 
   const handleMarkComplete = async () => {
     try {
-      const res = await axios.put(`/api/goals/${selectedGoal._id}`, { 
-        isCompleted: true, 
-        currentAmount: selectedGoal.targetAmount 
+      const res = await axios.put(`/api/goals/${selectedGoal._id}`, {
+        isCompleted: true,
+        currentAmount: selectedGoal.targetAmount
       });
       setGoals(goals.map(g => g._id === selectedGoal._id ? res.data.data : g));
       setSelectedGoal(res.data.data);
@@ -362,7 +375,7 @@ export default function Dashboard({ page }) {
       addSlab(exemptionLabel, 0, Math.min(taxableIncome, exemption));
       const fivePercentBand = age === 'superSenior' ? 0 : 500000 - exemption;
       if (fivePercentBand) addSlab(age === 'general' ? '₹2,50,001 - ₹5,00,000' : '₹3,00,001 - ₹5,00,000', 0.05, Math.min(Math.max(taxableIncome - exemption, 0), fivePercentBand));
-      addSlab(age === 'superSenior' ? '₹5,00,001 - ₹10,00,000' : '₹5,00,001 - ₹10,00,000', 0.20, Math.min(Math.max(taxableIncome - 500000, 0), 500000));
+      addSlab('₹5,00,001 - ₹10,00,000', 0.20, Math.min(Math.max(taxableIncome - 500000, 0), 500000));
       addSlab('Above ₹10,00,000', 0.30, Math.max(taxableIncome - 1000000, 0));
     }
 
@@ -408,8 +421,6 @@ export default function Dashboard({ page }) {
       oldComparison: Math.round(oldComparison)
     });
   };
-
-  const formatINR = (value) => `₹${Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
   // --- MUTUAL FUND CALCULATOR LOGIC ---
   const calculateMutualFundReturns = () => {
@@ -545,18 +556,27 @@ export default function Dashboard({ page }) {
   };
 
   // --- MATH & CHARTS ---
-  const amounts = transactions.map(t => t.amount);
-  const total = amounts.reduce((acc, item) => (acc += item), 0).toFixed(2);
-  const income = amounts.filter(item => item > 0).reduce((acc, item) => (acc += item), 0).toFixed(2);
-  const expense = (amounts.filter(item => item < 0).reduce((acc, item) => (acc += item), 0) * -1).toFixed(2);
+  const amounts = transactions.map(t => Number(t.amount));
+  const total = amounts.reduce((acc, item) => acc + item, 0);
+  const income = amounts.filter(item => item > 0).reduce((acc, item) => acc + item, 0);
+  const expense = amounts.filter(item => item < 0).reduce((acc, item) => acc + item, 0) * -1;
+
+  // Monthly filtered transactions for Reports
+  const reportTransactions = selectedMonth === 'all'
+    ? transactions
+    : transactions.filter(t => t.createdAt && new Date(t.createdAt).toISOString().slice(0, 7) === selectedMonth);
+
+  const reportAmounts = reportTransactions.map(t => Number(t.amount));
+  const reportIncome = reportAmounts.filter(item => item > 0).reduce((acc, item) => acc + item, 0).toFixed(2);
+  const reportExpense = (reportAmounts.filter(item => item < 0).reduce((acc, item) => acc + item, 0) * -1).toFixed(2);
 
   const doughnutData = {
     labels: ['Income', 'Expense'],
-    datasets: [{ data: [income, expense], backgroundColor: ['#28a745', '#dc3545'], borderWidth: 1 }]
+    datasets: [{ data: [reportIncome, reportExpense], backgroundColor: ['#28a745', '#dc3545'], borderWidth: 1 }]
   };
 
   const expenseMap = {};
-  transactions.forEach(t => {
+  reportTransactions.forEach(t => {
     if (t.amount < 0) {
       const desc = t.text.toLowerCase();
       expenseMap[desc] = (expenseMap[desc] || 0) + Math.abs(t.amount);
@@ -564,7 +584,7 @@ export default function Dashboard({ page }) {
   });
   const barData = {
     labels: Object.keys(expenseMap),
-    datasets: [{ label: 'Amount Spent', data: Object.values(expenseMap), backgroundColor: '#007bff' }]
+    datasets: [{ label: 'Amount Spent (₹)', data: Object.values(expenseMap), backgroundColor: '#007bff' }]
   };
 
   let savingsSummary = null;
@@ -576,7 +596,7 @@ export default function Dashboard({ page }) {
     const amountNeeded = targetAmt - initialAmt;
     if (daysRemaining > 0 && amountNeeded > 0) {
       const weeksRemaining = Math.ceil(daysRemaining / 7);
-      const monthsRemaining = Math.ceil(daysRemaining / 30) || 1; 
+      const monthsRemaining = Math.ceil(daysRemaining / 30) || 1;
       savingsSummary = {
         amountNeeded, daysRemaining,
         daily: (amountNeeded / daysRemaining).toFixed(2),
@@ -601,17 +621,17 @@ export default function Dashboard({ page }) {
 
   return (
     <div style={{ padding: '20px', maxWidth: '900px', margin: '0 auto', fontFamily: 'sans-serif' }}>
-      
+
       {/* HEADER */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', paddingBottom: '10px', borderBottom: '2px solid #48c9b0' }}>
         <h1 style={{ margin: 0, color: '#1a5276' }}>{activePage === 'transactions' ? 'Transactions' : activePage === 'reports' ? 'Monthly Reports' : activePage === 'portfolio' ? 'Portfolio' : activePage === 'goals' ? 'Financial Goals' : activePage === 'reminders' ? 'Bill Reminders' : 'Financial Calculators'}</h1>
         <div style={{ display: 'flex', gap: '8px' }}>
           <button onClick={() => navigate('/dashboard')} style={{ padding: '8px 16px', backgroundColor: '#fff', border: '1px solid #ccc', borderRadius: '4px', cursor: 'pointer' }}>Overview</button>
           <button onClick={() => navigate('/ai-chat')} style={{ padding: '8px 16px', backgroundColor: '#1a5276', color: '#fff', border: '1px solid #1a5276', borderRadius: '4px', cursor: 'pointer' }}>AI Assistant</button>
-          <button onClick={() => window.location.href = 'http://localhost:5000/auth/logout'} style={{ padding: '8px 16px', backgroundColor: '#fff', border: '1px solid #ccc', borderRadius: '4px', cursor: 'pointer' }}>Logout</button>
+          <button onClick={() => window.location.href = `${API_URL}/auth/logout`} style={{ padding: '8px 16px', backgroundColor: '#fff', border: '1px solid #ccc', borderRadius: '4px', cursor: 'pointer' }}>Logout</button>
         </div>
       </div>
-      
+
       {error && <p style={{ color: 'red' }}>{error}</p>}
 
       {['legacy', 'goals', 'reminders'].includes(activePage) && <>
@@ -619,21 +639,21 @@ export default function Dashboard({ page }) {
       <div style={{ display: activePage === 'legacy' ? 'flex' : 'none', gap: '15px', marginBottom: '30px' }}>
         <div style={{ flex: 1, backgroundColor: '#2e86c1', color: 'white', padding: '20px', borderRadius: '8px', textAlign: 'center', boxShadow: '0 4px 6px rgba(0,0,0,0.1)' }}>
           <h4>Overall Balance</h4>
-          <h2 style={{ margin: '10px 0 0 0' }}>${total}</h2>
+          <h2 style={{ margin: '10px 0 0 0' }}>{formatINR(total)}</h2>
         </div>
         <div style={{ flex: 1, backgroundColor: '#28b463', color: 'white', padding: '20px', borderRadius: '8px', textAlign: 'center', boxShadow: '0 4px 6px rgba(0,0,0,0.1)' }}>
           <h4>Total Income</h4>
-          <h2 style={{ margin: '10px 0 0 0' }}>+${income}</h2>
+          <h2 style={{ margin: '10px 0 0 0' }}>+{formatINR(income)}</h2>
         </div>
         <div style={{ flex: 1, backgroundColor: '#e74c3c', color: 'white', padding: '20px', borderRadius: '8px', textAlign: 'center', boxShadow: '0 4px 6px rgba(0,0,0,0.1)' }}>
           <h4>Total Expenses</h4>
-          <h2 style={{ margin: '10px 0 0 0' }}>-${expense}</h2>
+          <h2 style={{ margin: '10px 0 0 0' }}>-{formatINR(expense)}</h2>
         </div>
       </div>
 
       {/* FINANCIAL GOALS SECTION */}
       <div id="goals" style={{ display: activePage === 'reminders' ? 'none' : 'block', backgroundColor: '#fff', padding: '20px', borderRadius: '8px', boxShadow: '0 2px 4px rgba(0,0,0,0.05)', marginBottom: '30px', border: '1px solid #e0e0e0' }}>
-        
+
         {/* VIEW 1: DETAILED GOAL VIEW OR EDIT GOAL VIEW */}
         {selectedGoal ? (
           <div>
@@ -641,11 +661,11 @@ export default function Dashboard({ page }) {
               <h2 style={{ margin: 0, color: '#1a5276' }}>
                 {isEditingGoal ? `Edit Goal: ${selectedGoal.name}` : selectedGoal.name}
               </h2>
-              <button 
+              <button
                 onClick={() => {
                   if (isEditingGoal) setIsEditingGoal(false);
                   else setSelectedGoal(null);
-                }} 
+                }}
                 style={{ padding: '6px 12px', backgroundColor: '#f4f4f4', border: '1px solid #ccc', borderRadius: '4px', cursor: 'pointer' }}
               >
                 {isEditingGoal ? 'Cancel Edit' : 'Back to Goals'}
@@ -660,21 +680,21 @@ export default function Dashboard({ page }) {
                   <div style={{ flex: 1 }}><label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Category</label><select value={goalCategory} onChange={e => setGoalCategory(e.target.value)} required style={{ width: '100%', padding: '10px', borderRadius: '4px', border: '1px solid #ccc' }}><option value="Emergency Fund">Emergency Fund</option><option value="Savings">Savings</option><option value="Debt Repayment">Debt Repayment</option><option value="Purchase">Major Purchase</option><option value="Investment">Investment</option><option value="Education">Education</option><option value="Travel">Travel</option><option value="Other">Other</option></select></div>
                 </div>
                 <div style={{ display: 'flex', gap: '15px', marginBottom: '15px' }}>
-                  <div style={{ flex: 1 }}><label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Target Amount ($)</label><input type="number" min={goalInitial} step="0.01" value={goalTarget} onChange={e => setGoalTarget(e.target.value)} required style={{ width: '100%', padding: '10px', borderRadius: '4px', border: '1px solid #ccc' }} /><small style={{color: '#666'}}>Must be at least equal to current amount.</small></div>
-                  <div style={{ flex: 1 }}><label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Current Amount ($)</label><input type="number" min="0" step="0.01" value={goalInitial} onChange={e => setGoalInitial(e.target.value)} required style={{ width: '100%', padding: '10px', borderRadius: '4px', border: '1px solid #ccc' }} /></div>
+                  <div style={{ flex: 1 }}><label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Target Amount (₹)</label><input type="number" min={goalInitial} step="0.01" value={goalTarget} onChange={e => setGoalTarget(e.target.value)} required style={{ width: '100%', padding: '10px', borderRadius: '4px', border: '1px solid #ccc' }} /><small style={{color: '#666'}}>Must be at least equal to current amount.</small></div>
+                  <div style={{ flex: 1 }}><label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Current Amount (₹)</label><input type="number" min="0" step="0.01" value={goalInitial} onChange={e => setGoalInitial(e.target.value)} required style={{ width: '100%', padding: '10px', borderRadius: '4px', border: '1px solid #ccc' }} /></div>
                 </div>
                 <div style={{ display: 'flex', gap: '15px', marginBottom: '15px' }}>
                   <div style={{ flex: 1 }}><label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Target Date</label><input type="date" value={goalDeadline} onChange={e => setGoalDeadline(e.target.value)} required style={{ width: '100%', padding: '10px', borderRadius: '4px', border: '1px solid #ccc' }} /></div>
                   <div style={{ flex: 1 }}><label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Priority</label><select value={goalPriority} onChange={e => setGoalPriority(e.target.value)} required style={{ width: '100%', padding: '10px', borderRadius: '4px', border: '1px solid #ccc' }}><option value="High">High</option><option value="Medium">Medium</option><option value="Low">Low</option></select></div>
                 </div>
                 <div style={{ marginBottom: '20px' }}><label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Description (Optional)</label><textarea value={goalDescription} onChange={e => setGoalDescription(e.target.value)} rows="2" style={{ width: '100%', padding: '10px', borderRadius: '4px', border: '1px solid #ccc' }}></textarea></div>
-                
+
                 <button type="submit" style={{ width: '100%', padding: '12px', backgroundColor: '#1a5276', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', fontSize: '16px' }}>Save Changes</button>
               </form>
             ) : (
               /* --- STANDARD DETAILED GOAL VIEW --- */
               <>
-                <div style={{ 
+                <div style={{
                   padding: '15px', borderRadius: '5px', marginBottom: '20px', display: 'flex', alignItems: 'center',
                   backgroundColor: selectedGoal.isCompleted ? '#d4edda' : (selectedGoal.isOnTrack ? '#d1ecf1' : '#fff3cd'),
                   color: selectedGoal.isCompleted ? '#155724' : (selectedGoal.isOnTrack ? '#0c5460' : '#856404'),
@@ -682,7 +702,7 @@ export default function Dashboard({ page }) {
                 }}>
                   <span style={{ fontSize: '24px', marginRight: '15px' }}>{selectedGoal.isCompleted ? '🏆' : (selectedGoal.isOnTrack ? '✅' : '⚠️')}</span>
                   <div>
-                    <strong>{selectedGoal.isCompleted ? 'Goal Completed!' : (selectedGoal.isOnTrack ? 'On Track.' : 'Needs Attention.')}</strong> 
+                    <strong>{selectedGoal.isCompleted ? 'Goal Completed!' : (selectedGoal.isOnTrack ? 'On Track.' : 'Needs Attention.')}</strong>
                     {selectedGoal.isCompleted ? ' Congratulations on achieving your financial goal.' : (selectedGoal.isOnTrack ? " You're making good progress toward your goal." : " You're behind schedule on this goal.")}
                   </div>
                 </div>
@@ -714,13 +734,11 @@ export default function Dashboard({ page }) {
                         </div>
                       </div>
 
-                      <p><strong>Target Amount:</strong> ${selectedGoal.targetAmount.toFixed(2)}</p>
-                      <p><strong>Current Amount:</strong> <span style={{ color: '#28b463' }}>${selectedGoal.currentAmount.toFixed(2)}</span></p>
-                      
+                      <p><strong>Target Amount:</strong> {formatINR(selectedGoal.targetAmount)}</p>
+                      <p><strong>Current Amount:</strong> <span style={{ color: '#28b463' }}>{formatINR(selectedGoal.currentAmount)}</span></p>
+
                       {!selectedGoal.isCompleted && (
-                        <>
-                          <p><strong>Still Needed:</strong> <span style={{ color: '#e74c3c' }}>${(selectedGoal.targetAmount - selectedGoal.currentAmount).toFixed(2)}</span></p>
-                        </>
+                        <p><strong>Still Needed:</strong> <span style={{ color: '#e74c3c' }}>{formatINR(selectedGoal.targetAmount - selectedGoal.currentAmount)}</span></p>
                       )}
                     </div>
                   </div>
@@ -728,7 +746,6 @@ export default function Dashboard({ page }) {
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', padding: '15px', backgroundColor: '#f8f9fa', border: '1px solid #ddd', borderRadius: '8px' }}>
                   <div>
-                    {/* --- NEW EDIT BUTTON ALONGSIDE ADD CONTRIBUTION --- */}
                     <button onClick={handleEditGoalClick} style={{ padding: '8px 16px', backgroundColor: '#1a5276', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', marginRight: '10px' }}>
                       ✎ Edit Goal
                     </button>
@@ -754,7 +771,6 @@ export default function Dashboard({ page }) {
             )}
           </div>
         ) : (
-          
           /* VIEW 2: STANDARD GOALS LIST */
           <>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
@@ -772,23 +788,23 @@ export default function Dashboard({ page }) {
                   <div style={{ flex: 1 }}><label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Category</label><select value={goalCategory} onChange={e => setGoalCategory(e.target.value)} required style={{ width: '100%', padding: '10px', borderRadius: '4px', border: '1px solid #ccc' }}><option value="">Select a category</option><option value="Emergency Fund">Emergency Fund</option><option value="Savings">Savings</option><option value="Debt Repayment">Debt Repayment</option><option value="Purchase">Major Purchase</option><option value="Investment">Investment</option><option value="Education">Education</option><option value="Travel">Travel</option><option value="Other">Other</option></select></div>
                 </div>
                 <div style={{ display: 'flex', gap: '15px', marginBottom: '15px' }}>
-                  <div style={{ flex: 1 }}><label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Target Amount ($)</label><input type="number" min="1" step="0.01" value={goalTarget} onChange={e => setGoalTarget(e.target.value)} required style={{ width: '100%', padding: '10px', borderRadius: '4px', border: '1px solid #ccc' }} /></div>
-                  <div style={{ flex: 1 }}><label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Initial Contribution ($)</label><input type="number" min="0" step="0.01" value={goalInitial} onChange={e => setGoalInitial(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '4px', border: '1px solid #ccc' }} /></div>
+                  <div style={{ flex: 1 }}><label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Target Amount (₹)</label><input type="number" min="1" step="0.01" value={goalTarget} onChange={e => setGoalTarget(e.target.value)} required style={{ width: '100%', padding: '10px', borderRadius: '4px', border: '1px solid #ccc' }} /></div>
+                  <div style={{ flex: 1 }}><label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Initial Contribution (₹)</label><input type="number" min="0" step="0.01" value={goalInitial} onChange={e => setGoalInitial(e.target.value)} style={{ width: '100%', padding: '10px', borderRadius: '4px', border: '1px solid #ccc' }} /></div>
                 </div>
                 <div style={{ display: 'flex', gap: '15px', marginBottom: '15px' }}>
                   <div style={{ flex: 1 }}><label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Target Date</label><input type="date" min={todayFormatted} value={goalDeadline} onChange={e => setGoalDeadline(e.target.value)} required style={{ width: '100%', padding: '10px', borderRadius: '4px', border: '1px solid #ccc' }} /></div>
                   <div style={{ flex: 1 }}><label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Priority</label><select value={goalPriority} onChange={e => setGoalPriority(e.target.value)} required style={{ width: '100%', padding: '10px', borderRadius: '4px', border: '1px solid #ccc' }}><option value="High">High</option><option value="Medium">Medium</option><option value="Low">Low</option></select></div>
                 </div>
                 <div style={{ marginBottom: '20px' }}><label style={{ display: 'block', marginBottom: '5px', fontSize: '14px', fontWeight: 'bold' }}>Description (Optional)</label><textarea value={goalDescription} onChange={e => setGoalDescription(e.target.value)} rows="2" style={{ width: '100%', padding: '10px', borderRadius: '4px', border: '1px solid #ccc' }}></textarea></div>
-                
+
                 {savingsSummary && (
                   <div style={{ backgroundColor: '#d1ecf1', color: '#0c5460', padding: '15px', borderRadius: '5px', marginBottom: '20px', border: '1px solid #bee5eb' }}>
                     <h5 style={{ marginTop: 0, marginBottom: '10px' }}>Goal Summary</h5>
-                    <p style={{ margin: '0 0 10px 0' }}>You need to save <strong>${savingsSummary.amountNeeded.toFixed(2)}</strong> in <strong>{savingsSummary.daysRemaining}</strong> days.</p>
+                    <p style={{ margin: '0 0 10px 0' }}>You need to save <strong>{formatINR(savingsSummary.amountNeeded)}</strong> in <strong>{savingsSummary.daysRemaining}</strong> days.</p>
                     <ul style={{ margin: 0, paddingLeft: '20px' }}>
-                      <li>Daily savings needed: <strong>${savingsSummary.daily}</strong></li>
-                      <li>Weekly savings needed: <strong>${savingsSummary.weekly}</strong></li>
-                      <li>Monthly savings needed: <strong>${savingsSummary.monthly}</strong></li>
+                      <li>Daily savings needed: <strong>{formatINR(savingsSummary.daily)}</strong></li>
+                      <li>Weekly savings needed: <strong>{formatINR(savingsSummary.weekly)}</strong></li>
+                      <li>Monthly savings needed: <strong>{formatINR(savingsSummary.monthly)}</strong></li>
                     </ul>
                   </div>
                 )}
@@ -805,14 +821,14 @@ export default function Dashboard({ page }) {
                       <span style={{ fontSize: '12px', backgroundColor: goal.isOnTrack ? '#28b463' : '#f1c40f', padding: '2px 8px', borderRadius: '10px' }}>{goal.isOnTrack ? 'On Track' : 'Behind'}</span>
                     </div>
                     <div style={{ padding: '15px' }}>
-                      <p style={{ margin: '0 0 5px 0', fontSize: '14px' }}><strong>Target:</strong> ${goal.targetAmount}</p>
-                      <p style={{ margin: '0 0 5px 0', fontSize: '14px' }}><strong>Progress:</strong> ${goal.currentAmount}</p>
+                      <p style={{ margin: '0 0 5px 0', fontSize: '14px' }}><strong>Target:</strong> {formatINR(goal.targetAmount)}</p>
+                      <p style={{ margin: '0 0 5px 0', fontSize: '14px' }}><strong>Progress:</strong> {formatINR(goal.currentAmount)}</p>
                       <p style={{ margin: '0 0 10px 0', fontSize: '14px' }}><strong>Days Left:</strong> {goal.daysRemaining}</p>
                       <div style={{ backgroundColor: '#eee', height: '15px', borderRadius: '10px', overflow: 'hidden', marginBottom: '5px' }}>
                         <div style={{ width: `${goal.progressPercentage}%`, backgroundColor: '#1a5276', height: '100%' }}></div>
                       </div>
                       <div style={{ textAlign: 'right', fontSize: '12px', color: '#555', marginBottom: '15px' }}>{Math.round(goal.progressPercentage)}%</div>
-                      
+
                       <button onClick={() => setSelectedGoal(goal)} style={{ width: '100%', padding: '8px', backgroundColor: '#f4f4f4', border: '1px solid #ccc', borderRadius: '4px', cursor: 'pointer' }}>
                         View Details
                       </button>
@@ -838,7 +854,7 @@ export default function Dashboard({ page }) {
               <form onSubmit={handleUpdateReminder} style={{ padding: '15px', backgroundColor: '#f9f9f9', borderRadius: '8px', border: '1px solid #eee' }}>
                 <div style={{ display: 'flex', gap: '15px', marginBottom: '15px' }}>
                   <div style={{ flex: 1 }}><label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>Bill Name</label><input value={reminderTitle} onChange={e => setReminderTitle(e.target.value)} required style={{ width: '100%', padding: '10px', boxSizing: 'border-box' }} /></div>
-                  <div style={{ flex: 1 }}><label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>Amount ($)</label><input type="number" min="0.01" step="0.01" value={reminderAmount} onChange={e => setReminderAmount(e.target.value)} required style={{ width: '100%', padding: '10px', boxSizing: 'border-box' }} /></div>
+                  <div style={{ flex: 1 }}><label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>Amount (₹)</label><input type="number" min="0.01" step="0.01" value={reminderAmount} onChange={e => setReminderAmount(e.target.value)} required style={{ width: '100%', padding: '10px', boxSizing: 'border-box' }} /></div>
                 </div>
                 <div style={{ display: 'flex', gap: '15px', marginBottom: '15px' }}>
                   <div style={{ flex: 1 }}><label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>Category</label><select value={reminderCategory} onChange={e => setReminderCategory(e.target.value)} required style={{ width: '100%', padding: '10px' }}><option value="">Select a category</option><option>Utilities</option><option>Rent/Mortgage</option><option>Insurance</option><option>Subscription</option><option>Credit Card</option><option>Loan Payment</option><option>Phone/Internet</option><option>Education</option><option>Healthcare</option><option>Tax</option><option>Other</option></select></div>
@@ -859,7 +875,7 @@ export default function Dashboard({ page }) {
                   return <div style={{ padding: '15px', marginBottom: '20px', borderRadius: '5px', color: 'white', backgroundColor: status.color }}><strong>{status.label}</strong></div>;
                 })()}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '15px', marginBottom: '20px' }}>
-                  <div style={{ padding: '15px', border: '1px solid #ddd', borderRadius: '8px' }}><strong>Amount</strong><p style={{ fontSize: '22px', color: '#1a5276', marginBottom: 0 }}>${Number(selectedReminder.amount).toFixed(2)}</p></div>
+                  <div style={{ padding: '15px', border: '1px solid #ddd', borderRadius: '8px' }}><strong>Amount</strong><p style={{ fontSize: '22px', color: '#1a5276', marginBottom: 0 }}>{formatINR(selectedReminder.amount)}</p></div>
                   <div style={{ padding: '15px', border: '1px solid #ddd', borderRadius: '8px' }}><strong>Due Date</strong><p style={{ marginBottom: 0 }}>{new Date(selectedReminder.dueDate).toLocaleDateString()}</p></div>
                   <div style={{ padding: '15px', border: '1px solid #ddd', borderRadius: '8px' }}><strong>Category</strong><p style={{ marginBottom: 0 }}>{selectedReminder.category}</p></div>
                   <div style={{ padding: '15px', border: '1px solid #ddd', borderRadius: '8px' }}><strong>Repeats</strong><p style={{ marginBottom: 0, textTransform: 'capitalize' }}>{selectedReminder.recurringType || 'none'}</p></div>
@@ -876,8 +892,8 @@ export default function Dashboard({ page }) {
           <>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}><h2 style={{ margin: 0, color: '#1a5276' }}>Bill Reminders</h2><button onClick={() => { setShowReminderForm(!showReminderForm); resetReminderForm(); }} style={{ padding: '6px 12px', backgroundColor: showReminderForm ? '#6c757d' : '#48c9b0', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>{showReminderForm ? 'Cancel' : '+ Add Reminder'}</button></div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '15px', marginBottom: '20px' }}><div style={{ padding: '14px', borderRadius: '8px', textAlign: 'center', backgroundColor: '#fdecea', color: '#c0392b' }}><strong>Overdue</strong><div style={{ fontSize: '24px' }}>{overdueReminders.length}</div></div><div style={{ padding: '14px', borderRadius: '8px', textAlign: 'center', backgroundColor: '#eaf4fb', color: '#1a5276' }}><strong>Upcoming</strong><div style={{ fontSize: '24px' }}>{upcomingReminders.length}</div></div><div style={{ padding: '14px', borderRadius: '8px', textAlign: 'center', backgroundColor: '#eafaf1', color: '#1e8449' }}><strong>Paid</strong><div style={{ fontSize: '24px' }}>{paidReminders.length}</div></div></div>
-            {showReminderForm && <form onSubmit={handleReminderSubmit} style={{ padding: '15px', backgroundColor: '#f9f9f9', borderRadius: '8px', border: '1px solid #eee', marginBottom: '20px' }}><h4 style={{ marginTop: 0 }}>Add Bill Reminder</h4><div style={{ display: 'flex', gap: '15px', marginBottom: '15px' }}><input placeholder="Bill name" value={reminderTitle} onChange={e => setReminderTitle(e.target.value)} required style={{ flex: 1, padding: '10px' }} /><input type="number" placeholder="Amount" min="0.01" step="0.01" value={reminderAmount} onChange={e => setReminderAmount(e.target.value)} required style={{ flex: 1, padding: '10px' }} /></div><div style={{ display: 'flex', gap: '15px', marginBottom: '15px' }}><select value={reminderCategory} onChange={e => setReminderCategory(e.target.value)} required style={{ flex: 1, padding: '10px' }}><option value="">Select category</option><option>Utilities</option><option>Rent/Mortgage</option><option>Insurance</option><option>Subscription</option><option>Credit Card</option><option>Loan Payment</option><option>Phone/Internet</option><option>Education</option><option>Healthcare</option><option>Tax</option><option>Other</option></select><input type="date" min={todayFormatted} value={reminderDueDate} onChange={e => setReminderDueDate(e.target.value)} required style={{ flex: 1, padding: '10px' }} /></div><div style={{ display: 'flex', gap: '15px', marginBottom: '15px' }}><select value={reminderRecurringType} onChange={e => setReminderRecurringType(e.target.value)} style={{ flex: 1, padding: '10px' }}><option value="none">Does not repeat</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select><select value={reminderDays} onChange={e => setReminderDays(e.target.value)} style={{ flex: 1, padding: '10px' }}><option value="1">1 day before</option><option value="2">2 days before</option><option value="3">3 days before</option><option value="5">5 days before</option><option value="7">7 days before</option><option value="14">14 days before</option></select></div><textarea placeholder="Notes (optional)" value={reminderNotes} onChange={e => setReminderNotes(e.target.value)} rows="2" style={{ width: '100%', padding: '10px', boxSizing: 'border-box', marginBottom: '15px' }} /><button type="submit" style={{ width: '100%', padding: '12px', backgroundColor: '#1a5276', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>Create Reminder</button></form>}
-            <div style={{ display: 'flex', gap: '15px', overflowX: 'auto', paddingBottom: '10px' }}>{reminders.length === 0 ? <p style={{ color: '#777' }}>No bill reminders yet. Add one to track upcoming payments.</p> : reminders.map(reminder => { const days = getDaysUntilDue(reminder); const color = reminder.isPaid ? '#28b463' : days < 0 ? '#e74c3c' : days <= Number(reminder.reminderDays || 3) ? '#f39c12' : '#2e86c1'; const label = reminder.isPaid ? 'Paid' : days < 0 ? `${Math.abs(days)} days overdue` : days === 0 ? 'Due today' : `Due in ${days} days`; return <div key={reminder._id} style={{ minWidth: '260px', border: '1px solid #ddd', borderRadius: '8px', overflow: 'hidden', boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}><div style={{ backgroundColor: color, color: 'white', padding: '10px 15px', display: 'flex', justifyContent: 'space-between', gap: '8px' }}><strong>{reminder.title}</strong><span style={{ fontSize: '12px' }}>{label}</span></div><div style={{ padding: '15px' }}><p><strong>${Number(reminder.amount).toFixed(2)}</strong> · {reminder.category}</p><p style={{ fontSize: '14px' }}>Due {new Date(reminder.dueDate).toLocaleDateString()}</p><button onClick={() => setSelectedReminder(reminder)} style={{ width: '100%', padding: '8px', backgroundColor: '#f4f4f4', border: '1px solid #ccc', borderRadius: '4px', cursor: 'pointer' }}>View Details</button></div></div>; })}</div>
+            {showReminderForm && <form onSubmit={handleReminderSubmit} style={{ padding: '15px', backgroundColor: '#f9f9f9', borderRadius: '8px', border: '1px solid #eee', marginBottom: '20px' }}><h4 style={{ marginTop: 0 }}>Add Bill Reminder</h4><div style={{ display: 'flex', gap: '15px', marginBottom: '15px' }}><input placeholder="Bill name" value={reminderTitle} onChange={e => setReminderTitle(e.target.value)} required style={{ flex: 1, padding: '10px' }} /><input type="number" placeholder="Amount (₹)" min="0.01" step="0.01" value={reminderAmount} onChange={e => setReminderAmount(e.target.value)} required style={{ flex: 1, padding: '10px' }} /></div><div style={{ display: 'flex', gap: '15px', marginBottom: '15px' }}><select value={reminderCategory} onChange={e => setReminderCategory(e.target.value)} required style={{ flex: 1, padding: '10px' }}><option value="">Select category</option><option>Utilities</option><option>Rent/Mortgage</option><option>Insurance</option><option>Subscription</option><option>Credit Card</option><option>Loan Payment</option><option>Phone/Internet</option><option>Education</option><option>Healthcare</option><option>Tax</option><option>Other</option></select><input type="date" min={todayFormatted} value={reminderDueDate} onChange={e => setReminderDueDate(e.target.value)} required style={{ flex: 1, padding: '10px' }} /></div><div style={{ display: 'flex', gap: '15px', marginBottom: '15px' }}><select value={reminderRecurringType} onChange={e => setReminderRecurringType(e.target.value)} style={{ flex: 1, padding: '10px' }}><option value="none">Does not repeat</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select><select value={reminderDays} onChange={e => setReminderDays(e.target.value)} style={{ flex: 1, padding: '10px' }}><option value="1">1 day before</option><option value="2">2 days before</option><option value="3">3 days before</option><option value="5">5 days before</option><option value="7">7 days before</option><option value="14">14 days before</option></select></div><textarea placeholder="Notes (optional)" value={reminderNotes} onChange={e => setReminderNotes(e.target.value)} rows="2" style={{ width: '100%', padding: '10px', boxSizing: 'border-box', marginBottom: '15px' }} /><button type="submit" style={{ width: '100%', padding: '12px', backgroundColor: '#1a5276', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>Create Reminder</button></form>}
+            <div style={{ display: 'flex', gap: '15px', overflowX: 'auto', paddingBottom: '10px' }}>{reminders.length === 0 ? <p style={{ color: '#777' }}>No bill reminders yet. Add one to track upcoming payments.</p> : reminders.map(reminder => { const days = getDaysUntilDue(reminder); const color = reminder.isPaid ? '#28b463' : days < 0 ? '#e74c3c' : days <= Number(reminder.reminderDays || 3) ? '#f39c12' : '#2e86c1'; const label = reminder.isPaid ? 'Paid' : days < 0 ? `${Math.abs(days)} days overdue` : days === 0 ? 'Due today' : `Due in ${days} days`; return <div key={reminder._id} style={{ minWidth: '260px', border: '1px solid #ddd', borderRadius: '8px', overflow: 'hidden', boxShadow: '0 2px 4px rgba(0,0,0,0.05)' }}><div style={{ backgroundColor: color, color: 'white', padding: '10px 15px', display: 'flex', justifyContent: 'space-between', gap: '8px' }}><strong>{reminder.title}</strong><span style={{ fontSize: '12px' }}>{label}</span></div><div style={{ padding: '15px' }}><p><strong>{formatINR(reminder.amount)}</strong> · {reminder.category}</p><p style={{ fontSize: '14px' }}>Due {new Date(reminder.dueDate).toLocaleDateString()}</p><button onClick={() => setSelectedReminder(reminder)} style={{ width: '100%', padding: '8px', backgroundColor: '#f4f4f4', border: '1px solid #ccc', borderRadius: '4px', cursor: 'pointer' }}>View Details</button></div></div>; })}</div>
           </>
         )}
       </div>
@@ -886,9 +902,6 @@ export default function Dashboard({ page }) {
       <div id="reports" style={{ display: activePage === 'legacy' ? 'flex' : 'none', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', padding: '15px', backgroundColor: '#f4f4f4', borderRadius: '5px' }}>
         <div><strong>Data & Reports</strong></div>
         <div style={{ display: 'flex', gap: '10px' }}>
-          <button onClick={exportToCSV} style={{ padding: '8px 12px', cursor: 'pointer' }}>Export CSV</button>
-          <input type="file" accept=".csv" style={{ display: 'none' }} ref={fileInputRef} onChange={importFromCSV} />
-          <button onClick={() => fileInputRef.current.click()} style={{ padding: '8px 12px', cursor: 'pointer' }}>Import CSV</button>
           <button onClick={() => setShowTaxCalculator(!showTaxCalculator)} style={{ padding: '8px 12px', cursor: 'pointer', backgroundColor: '#6f42c1', color: 'white', border: 'none', borderRadius: '3px' }}>
             {showTaxCalculator ? 'Close ITR Calculator' : 'Start ITR Calculator'}
           </button>
@@ -1011,30 +1024,66 @@ export default function Dashboard({ page }) {
 
       {activePage === 'reports' ? (
         <div style={{ padding: '20px', backgroundColor: '#fff', border: '1px solid #ccc', borderRadius: '5px' }}>
-          <h2 style={{ textAlign: 'center', marginBottom: '30px' }}>Financial Reports</h2>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '40px', justifyContent: 'center' }}>
-            <div style={{ width: '300px' }}><h4 style={{ textAlign: 'center' }}>Income vs Expense</h4><Doughnut data={doughnutData} /></div>
-            <div style={{ width: '100%', marginTop: '30px' }}>
-              <h4 style={{ textAlign: 'center' }}>Expense Breakdown</h4>
-              {Object.keys(expenseMap).length > 0 ? <Bar data={barData} options={{ responsive: true, scales: { y: { beginAtZero: true } } }} /> : <p style={{ textAlign: 'center' }}>No expenses logged.</p>}
-            </div>
+          <h2 style={{ textAlign: 'center', marginBottom: '15px' }}>Financial Reports</h2>
+          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '10px', marginBottom: '25px' }}>
+            <input
+              type="month"
+              value={selectedMonth === 'all' ? '' : selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value || 'all')}
+              style={{ padding: '6px 10px', borderRadius: '4px', border: '1px solid #ccc' }}
+            />
+            <button
+              type="button"
+              onClick={() => setSelectedMonth('all')}
+              style={{
+                padding: '6px 12px', cursor: 'pointer', borderRadius: '4px',
+                border: '1px solid #1a5276',
+                backgroundColor: selectedMonth === 'all' ? '#1a5276' : '#fff',
+                color: selectedMonth === 'all' ? '#fff' : '#1a5276'
+              }}
+            >
+              All Time
+            </button>
           </div>
+          {reportTransactions.length === 0 ? (
+            <p style={{ textAlign: 'center', color: '#666' }}>No transactions found for this period.</p>
+          ) : (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '40px', justifyContent: 'center' }}>
+              <div style={{ width: '300px' }}><h4 style={{ textAlign: 'center' }}>Income vs Expense</h4><Doughnut data={doughnutData} /></div>
+              <div style={{ width: '100%', marginTop: '30px' }}>
+                <h4 style={{ textAlign: 'center' }}>Expense Breakdown</h4>
+                {Object.keys(expenseMap).length > 0 ? <Bar data={barData} options={{ responsive: true, scales: { y: { beginAtZero: true } } }} /> : <p style={{ textAlign: 'center' }}>No expenses logged for this period.</p>}
+              </div>
+            </div>
+          )}
         </div>
       ) : activePage === 'transactions' ? (
         <>
-          <form onSubmit={onTransactionSubmit} style={{ marginBottom: '30px', display: 'flex', gap: '10px', padding: '15px', backgroundColor: editingId ? '#fff3cd' : '#f9f9f9', borderRadius: '5px', border: editingId ? '1px solid #ffeeba' : '1px solid #eee' }}>
-            <input type="text" placeholder="Description..." value={text} onChange={(e) => setText(e.target.value)} required style={{ flex: 2, padding: '10px', border: '1px solid #ccc', borderRadius: '4px' }}/>
-            <input type="number" placeholder="Amount in INR (- for expense)..." value={amount} onChange={(e) => setAmount(e.target.value)} required style={{ flex: 1, padding: '10px', border: '1px solid #ccc', borderRadius: '4px' }}/>
+          <form onSubmit={onTransactionSubmit} style={{ marginBottom: '20px', display: 'flex', gap: '10px', flexWrap: 'wrap', padding: '15px', backgroundColor: editingId ? '#fff3cd' : '#f9f9f9', borderRadius: '5px', border: editingId ? '1px solid #ffeeba' : '1px solid #eee' }}>
+            <input type="text" placeholder="Description..." value={text} onChange={(e) => setText(e.target.value)} required style={{ flex: 2, minWidth: '180px', padding: '10px', border: '1px solid #ccc', borderRadius: '4px' }}/>
+            <input type="number" placeholder="Amount in INR (- for expense)..." value={amount} onChange={(e) => setAmount(e.target.value)} required style={{ flex: 1, minWidth: '140px', padding: '10px', border: '1px solid #ccc', borderRadius: '4px' }}/>
+            <input type="date" value={transactionDate} onChange={(e) => setTransactionDate(e.target.value)} required style={{ padding: '10px', border: '1px solid #ccc', borderRadius: '4px' }}/>
             <button type="submit" style={{ padding: '10px 20px', cursor: 'pointer', backgroundColor: editingId ? '#28a745' : '#48c9b0', color: '#fff', border: 'none', borderRadius: '4px' }}>{editingId ? 'Update' : 'Add'}</button>
             {editingId && <button type="button" onClick={cancelEdit} style={{ padding: '10px', cursor: 'pointer', backgroundColor: '#6c757d', color: '#fff', border: 'none', borderRadius: '4px' }}>Cancel</button>}
           </form>
 
-          <h3 style={{ color: '#1a5276' }}>Recent Transactions</h3>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+            <h3 style={{ color: '#1a5276', margin: 0 }}>Recent Transactions</h3>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button onClick={exportToCSV} style={{ padding: '6px 12px', cursor: 'pointer', borderRadius: '4px', border: '1px solid #ccc', backgroundColor: '#fff' }}>Export CSV</button>
+              <input type="file" accept=".csv" style={{ display: 'none' }} ref={fileInputRef} onChange={importFromCSV} />
+              <button onClick={() => fileInputRef.current.click()} style={{ padding: '6px 12px', cursor: 'pointer', borderRadius: '4px', border: '1px solid #ccc', backgroundColor: '#fff' }}>Import CSV</button>
+            </div>
+          </div>
+
           {transactions.length === 0 ? <p>No transactions found.</p> : (
             <ul style={{ listStyleType: 'none', padding: 0 }}>
               {transactions.map(t => (
                 <li key={t._id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '15px', borderBottom: '1px solid #eee', backgroundColor: '#fff', marginBottom: '8px', borderRadius: '4px', borderLeft: t.amount < 0 ? '5px solid #e74c3c' : '5px solid #28b463', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-                  <strong style={{ fontSize: '16px' }}>{t.text}</strong> 
+                  <div>
+                    <strong style={{ fontSize: '16px', display: 'block' }}>{t.text}</strong>
+                    <small style={{ color: '#666' }}>{t.createdAt ? new Date(t.createdAt).toLocaleDateString('en-IN') : ''}</small>
+                  </div>
                   <div>
                     <span style={{ marginRight: '15px', fontWeight: 'bold' }}>{t.amount < 0 ? '-' : '+'}{formatINR(Math.abs(t.amount))}</span>
                     <button onClick={() => initiateEdit(t)} style={{ backgroundColor: '#f39c12', color: '#fff', border: 'none', padding: '5px 10px', cursor: 'pointer', borderRadius: '3px', marginRight: '5px' }}>✎ Edit</button>
@@ -1052,13 +1101,13 @@ export default function Dashboard({ page }) {
         <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 }}>
           <div style={{ backgroundColor: '#fff', padding: '25px', borderRadius: '8px', width: '400px', maxWidth: '90%' }}>
             <h3 style={{ marginTop: 0 }}>Add Contribution</h3>
-            <p style={{ color: '#666', marginBottom: '20px' }}>You need ${Math.max(0, selectedGoal.targetAmount - selectedGoal.currentAmount).toFixed(2)} to reach your target!</p>
-            
+            <p style={{ color: '#666', marginBottom: '20px' }}>You need {formatINR(Math.max(0, selectedGoal.targetAmount - selectedGoal.currentAmount))} to reach your target!</p>
+
             <form onSubmit={handleContribute}>
-              <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>Amount ($)</label>
-              <input 
-                type="number" step="0.01" min="0.01" value={contributeAmount} 
-                onChange={(e) => setContributeAmount(e.target.value)} 
+              <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>Amount (₹)</label>
+              <input
+                type="number" step="0.01" min="0.01" value={contributeAmount}
+                onChange={(e) => setContributeAmount(e.target.value)}
                 required style={{ width: '100%', padding: '10px', marginBottom: '20px', border: '1px solid #ccc', borderRadius: '4px', boxSizing: 'border-box' }}
               />
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>

@@ -50,7 +50,10 @@ passport.deserializeUser(async (id, done) => {
 // --- REST API ROUTES ---
 
 // 1. Initiate Google Login
-router.get('/google', passport.authenticate('google', { scope: ['profile', 'email'] }));
+router.get('/google', passport.authenticate('google', {
+  scope: ['profile', 'email'],
+  prompt: 'select_account'
+}));
 
 // 2. Google Callback Handler
 router.get('/google/callback', 
