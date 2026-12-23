@@ -89,11 +89,9 @@ app.get('/api/health', (req, res) => {
 
 // In production, Express serves the compiled React landing page and lets
 // React Router handle client-side URLs such as /dashboard and /ai-chat.
-if (isProduction) {
-  const clientBuildPath = path.join(__dirname, '../client/dist');
-  app.use(express.static(clientBuildPath));
-  app.get('/{*splat}', (req, res) => res.sendFile(path.join(clientBuildPath, 'index.html')));
-}
+app.get('/', (req, res) => {
+  res.status(200).json({ status: 'FinTrack API is running' });
+});
 
 // Start server
 app.listen(PORT, () => {
