@@ -1,4 +1,6 @@
 // server.js
+require('node:dns/promises').setServers(['1.1.1.1', '8.8.8.8']);
+
 const express = require('express');
 const path = require('path');
 const mongoose = require('mongoose');
@@ -14,6 +16,12 @@ dotenv.config();
 // Initialize Express app
 const app = express();
 const PORT = process.env.PORT || 5000;
+const isProduction = process.env.NODE_ENV === 'production';
+
+// Trust Render's reverse proxy so secure session cookies work in production
+if (isProduction) {
+  app.set('trust proxy', 1);
+}
 
 // Connect to MongoDB
 mongoose.connect(process.env.MONGODB_URI)
@@ -23,7 +31,7 @@ mongoose.connect(process.env.MONGODB_URI)
 // Middleware
 // Critical: Configure CORS to accept requests from your React app
 app.use(cors({
-  origin: 'http://localhost:5173', // Vite's default port
+  origin: process.env.CLIENT_URL || 'http://localhost:5173',
   credentials: true // Required for sending session cookies back and forth
 }));
 
@@ -35,14 +43,15 @@ app.use(session({
   secret: process.env.SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
-  store: MongoStore.create({ 
+  store: MongoStore.create({
     mongoUrl: process.env.MONGODB_URI,
     ttl: 14 * 24 * 60 * 60 // 14 days
   }),
   cookie: {
     maxAge: 14 * 24 * 60 * 60 * 1000,
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production' // Set to true if using HTTPS
+    secure: isProduction, // Set to true if using HTTPS
+    sameSite: isProduction ? 'none' : 'lax' // Required for cross-domain Vercel <-> Render cookies
   }
 }));
 
@@ -58,7 +67,7 @@ scheduleEmailReminders();
 const authRoutes = require('./routes/auth');
 app.use('/auth', authRoutes);
 
-// Import and use Transaction Routes <---
+// Import and use Transaction Routes
 app.use('/api/transactions', require('./routes/transactions'));
 
 // Import and use Goal Routes
@@ -80,7 +89,7 @@ app.get('/api/health', (req, res) => {
 
 // In production, Express serves the compiled React landing page and lets
 // React Router handle client-side URLs such as /dashboard and /ai-chat.
-if (process.env.NODE_ENV === 'production') {
+if (isProduction) {
   const clientBuildPath = path.join(__dirname, '../client/dist');
   app.use(express.static(clientBuildPath));
   app.get('/{*splat}', (req, res) => res.sendFile(path.join(clientBuildPath, 'index.html')));
