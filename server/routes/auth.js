@@ -1,15 +1,16 @@
 const express = require('express');
 const passport = require('passport');
 const GoogleStrategy = require('passport-google-oauth20').Strategy;
-const User = require('../models/User'); 
+const User = require('../models/User');
 
 const router = express.Router();
+const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173';
 
 // Configure Passport Google Strategy
 passport.use(new GoogleStrategy({
     clientID: process.env.GOOGLE_CLIENT_ID,
     clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-    callbackURL: '/auth/google/callback' 
+    callbackURL: '/auth/google/callback'
   },
   async (accessToken, refreshToken, profile, done) => {
     try {
@@ -56,10 +57,10 @@ router.get('/google', passport.authenticate('google', {
 }));
 
 // 2. Google Callback Handler
-router.get('/google/callback', 
-  passport.authenticate('google', { failureRedirect: 'http://localhost:5173/login' }),
+router.get('/google/callback',
+  passport.authenticate('google', { failureRedirect: `${CLIENT_URL}/login` }),
   (req, res) => {
-    res.redirect('http://localhost:5173/dashboard');
+    res.redirect(`${CLIENT_URL}/dashboard`);
   }
 );
 
@@ -72,14 +73,14 @@ router.get('/current_user', (req, res) => {
   }
 });
 
-// 4. Logout Route (ONLY ONE THIS TIME!)
+// 4. Logout Route
 router.get('/logout', (req, res, next) => {
   req.logout((err) => {
     if (err) { return next(err); }
-    
+
     req.session.destroy(() => {
       res.clearCookie('connect.sid');
-      res.redirect('http://localhost:5173/');
+      res.redirect(`${CLIENT_URL}/`);
     });
   });
 });
