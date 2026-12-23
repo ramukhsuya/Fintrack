@@ -1,7 +1,9 @@
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+
 export default function Login() {
   const handleGoogleLogin = () => {
     // This points directly to your Express backend auth route
-    window.location.href = 'http://localhost:5000/auth/google';
+    window.location.href = `${API_URL}/auth/google`;
   };
 
   return (

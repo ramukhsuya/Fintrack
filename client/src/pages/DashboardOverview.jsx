@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import axios from 'axios';
 import './DashboardOverview.css';
 
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const money = (value) => `₹${Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 export default function DashboardOverview() {
@@ -22,7 +23,7 @@ export default function DashboardOverview() {
   const visibleReminders = data.reminders.filter((reminder) => !reminder.isPaid).sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate)).slice(0, 3);
 
   return <main className="overview-page">
-    <header className="overview-nav"><Link to="/dashboard" className="overview-brand">FINTRACK</Link><nav><Link to="/ai-chat">AI assistant</Link><a href="http://localhost:5000/auth/logout">Log out</a></nav></header>
+    <header className="overview-nav"><Link to="/dashboard" className="overview-brand">FINTRACK</Link><nav><Link to="/ai-chat">AI assistant</Link><a href={`${API_URL}/auth/logout`}>Log out</a></nav></header>
     <section className="overview-heading"><div><p>YOUR OVERVIEW</p><h1>Good to see you.</h1><span>A simple view of where your money stands today.</span></div><Link to="/transactions" className="outline-link">Manage finances →</Link></section>
     {error && <p className="overview-error">{error}</p>}
     <section className="balance-grid"><article className="balance-card balance-card-main"><span>Available balance</span><strong>{money(income - expenses)}</strong><small>Income minus your recorded expenses</small></article><article className="balance-card"><span>Total income</span><strong className="positive">{money(income)}</strong><small>{data.transactions.filter((item) => Number(item.amount) > 0).length} income entries</small></article><article className="balance-card"><span>Total expenses</span><strong className="negative">{money(expenses)}</strong><small>{data.transactions.filter((item) => Number(item.amount) < 0).length} expense entries</small></article></section>

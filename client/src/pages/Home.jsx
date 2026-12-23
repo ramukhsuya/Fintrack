@@ -1,5 +1,5 @@
 import './Home.css';
-
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const features = [
   ['01', 'Track your money', 'Keep income, expenses, and your current balance in one simple view.'],
   ['02', 'Plan your goals', 'Turn important plans into achievable goals and track each contribution.'],
@@ -7,7 +7,7 @@ const features = [
   ['04', 'Ask FinTrack AI', 'Get clear answers to everyday questions about your financial planning.']
 ];
 
-const signIn = () => { window.location.href = 'http://localhost:5000/auth/google'; };
+const signIn = () => { window.location.href = `${API_URL}/auth/google`; };
 
 export default function Home() {
   return <main className="fin-home">
